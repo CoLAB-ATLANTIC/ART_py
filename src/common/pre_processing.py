@@ -21,7 +21,8 @@ def run_block(logger, block, run_args, **kwargs):
     Runs the program/script of a block and stops ART (ValueError -> error_routine) if it ends with an error,
     i.e. with an exit code different from 0, so that the next period is not run without its pre-processing.
     """
-    result = subprocess.run(run_args, **kwargs)
+    #result = subprocess.run(run_args, capture_output=True, text=True)
+    result = subprocess.run(run_args)
     if result.returncode != 0:
         logger.info(PRE_PROCESSING_STRING + "NOT SUCCESSFUL " + block + " (exit code " + str(result.returncode) + ")")
         raise ValueError(PRE_PROCESSING_STRING + block + " ended with exit code " + str(result.returncode))
@@ -66,16 +67,16 @@ def execute(yaml, logger, current_initial_date, current_final_date,repeat_index)
 
             if 'FLAGS' in block_keys:
                 flags_array = block_dict['FLAGS'].split(" ")
-                run_array = [block_dict['EXE_PATH']] + flags_array
+                run_array = [block_dict['EXE_PATH']] + flags_array + [block_dict['CONFIG_FILEPATH']]
                 if 'OUTPUT_TO_FILE' in block_keys and block_dict['OUTPUT_TO_FILE']:
                     with open(block_dict['OUTPUT_FILEPATH'], 'w') as log:
-                        run_block(logger, block, run_array, stdout=log, cwd=os.path.dirname(block_dict['EXE_PATH']))
+                        run_block(logger, block, run_array, stdout=log)
                         log.close()
                 else:
                     trigger.write(current_initial_date, current_final_date, status="Running")
                     
                     logger.info(PRE_PROCESSING_STRING + block_dict['EXE_PATH'])
-                    run_block(logger, block, run_array, cwd=os.path.dirname(block_dict['FLAGS']))
+                    run_block(logger, block, run_array)
                     
                     if check_log == True:
                         status_stop=open_log(filename_check)
