@@ -17,7 +17,7 @@ class ModelBase(ABC):
 
     It computes the simulation dates from the SIMULATION section of the yaml and, for every period, runs the
     pre-processing, the model itself and the post-processing, according to the ART section of the yaml.
-    A new model only needs to implement `run_simulation`, which runs the model for the current period.
+    A new model only needs to implement `run_model`, which runs the model for the current period.
 
     Parameters
     ----------
@@ -64,14 +64,20 @@ class ModelBase(ABC):
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def run_simulation(self, repeat_index: int):
-        """Run the model between `current_initial_date` and `current_final_date`.
+    def run_model(self):
+        pass
 
-        Parameters
-        ----------
-        repeat_index : int
-            0 on the first execution of the period, 1 on its repetition when RUN_TWICE is on.
-        """
+    def run_simulation(self, repeat_index: int):
+        main_path = self.config.get('MAIN_PATH')
+        if not main_path:
+            raise ValueError("MAIN_PATH is required to run the model.")
+
+        self.work_dir = Path(main_path).expanduser().resolve()
+        if not self.work_dir.is_dir():
+            raise ValueError(f"Working directory does not exist: {self.work_dir}")
+
+        self.run_model()
+
 
     def _trigger_folder(self) -> Path:
         """Folder where the trigger files of the model run are written.
@@ -268,7 +274,9 @@ class ModelBase(ABC):
             self.trigger.check(repeat_index, self.current_initial_date)
             self.trigger.check_condition(self.current_initial_date, self.current_final_date)
             self.trigger.write(self.current_initial_date, self.current_final_date, status="Running")
+
             self.run_simulation(repeat_index)
+
             self.trigger.write(self.current_initial_date, self.current_final_date, status="Finished")
 
         if artconfig.get('POST_PROCESSING'):
@@ -302,7 +310,7 @@ class ModelBase(ABC):
         """bool: Whether OPENMP.ENABLE is on in the model section."""
         return bool(self.config.get('OPENMP', {}).get('ENABLE', False))
 
-    def run_executable(self, exe_path, cwd, log_file):
+    def run_executable(self, exe_commands, cwd, log_file):
         """Run the model executable (serial, OpenMP or MPI), writing its stdout to `log_file`.
 
         Parameters
@@ -316,10 +324,13 @@ class ModelBase(ABC):
         """
         mode = "MPI" if self.mpi_enabled else "OpenMP" if self.openmp_enabled else "serial"
         self.logger.info(f"Starting {self.name} run ({mode})")
-        with open(log_file, "w+") as output_file:
-            subprocess.run(self._run_command(exe_path), cwd=cwd, stdout=output_file, env=self._run_env())
 
-    def _run_command(self, exe_path) -> list:
+        self._run_command(exe_commands)
+
+        with open(log_file, "w+") as output_file:
+            subprocess.run(self._run_command(exe_commands), cwd=cwd, stdout=output_file, env=self._run_env())
+
+    def _run_command(self, exe_commands) -> list:
         """Command that runs the executable.
 
         With MPI it goes through the launcher in MPI.EXE_PATH (mpiexec by default, or srun). With OpenMP it goes
@@ -327,14 +338,17 @@ class ModelBase(ABC):
 
         Parameters
         ----------
-        exe_path : str or Path
-            Path of the model executable.
+        exe_commands : str
+            Commands to run the executable.
 
         Returns
         -------
         list of str
             Command and arguments, ready for `subprocess.run`.
         """
+
+        exe_path = Path(self.config['EXE_PATH'])
+
         if self.mpi_enabled:
             mpi_config = self.config['MPI']
             if 'EXE_PATH' in mpi_config:
@@ -342,13 +356,25 @@ class ModelBase(ABC):
             else:
                 launcher = "mpiexec"
                 self.logger.info("Executable information for MPI missing. Defaulting to mpiexec.")
-            processors_flag = "-n" if launcher == "srun" else "-np"
-            return [launcher, processors_flag, str(mpi_config['TOTAL_PROCESSORS']), str(exe_path)]
+            processors = str(mpi_config['TOTAL_PROCESSORS'])
+            processors_flag = f"-n {processors}" if launcher == "srun" else f"-np {processors}"
+
+            if self.config.get('DOCKER_IMAGE'):
+                if str(exe_path).endswith(".sh"): # it is a docker executable
+                    print([exe_path, processors])
+                    return [str(exe_path), processors]
+                          
+                else:
+                    raise ValueError("If Docker image is set, EXE_PATH must be a shell script that runs the executable inside the container.")
+            else:
+                # run the executable directly
+                return [launcher, processors_flag, str(exe_path), exe_commands]
+
 
         if self.openmp_enabled and self.config['OPENMP'].get('EXE_PATH') == "srun":
-            return ["srun", "-T", str(self.config['OPENMP']['TOTAL_PROCESSORS']), str(exe_path)]
+            return ["srun", "-T", str(self.config['OPENMP']['TOTAL_PROCESSORS']), str(exe_path), exe_commands]
 
-        return [str(exe_path)]
+        return [str(exe_path), exe_commands]
 
     def _run_env(self):
         """Environment of the model run.

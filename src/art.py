@@ -1,8 +1,7 @@
 from logging import error
 import common.yaml.yaml_lib as yaml_lib
-import mohid.mohid_water as mohid_water
-import swan.swan as swan
-import ww3.ww3 as ww3
+from mohid.mohid_water import MohidWater
+from xbeach.xbeach import XBeach
 import nonstandard.nonstandard as nonstandard
 import common.MailClient as mail
 import datetime
@@ -29,10 +28,8 @@ def get_log_file(yaml):
 
 # Modules ART knows how to run, in execution order: yaml key -> (log label, function that runs it from ART)
 KNOWN_MODULES = {
-    'MOHID_WATER': ("MOHID Water", lambda art: mohid_water.MohidWater(art).execute()),
-    'MOHID_LAND': ("MOHID Land", None),
-    'SWAN': ("Swan", swan.execute),
-    'WW3': ("Wavewatch III", ww3.execute),
+    'MOHID_WATER': ("MOHID Water", lambda art: MohidWater(art).execute()),
+    'XBEACH': ("XBeach", lambda art: XBeach(art).execute()),
 }
 
 class ART:
