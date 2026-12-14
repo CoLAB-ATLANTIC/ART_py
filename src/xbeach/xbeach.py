@@ -19,7 +19,10 @@ class XBeach(ModelBase):
     def run_model(self):
         model_log_file = Path(self.yaml['ART']['LOG']['FOLDER_PATH']) / "XBeach" / f"{self.current_initial_date.strftime('%Y-%m-%d')}.log"
 
-        executable_command = 'xbeach params.txt'
-        self.work_dir = self.work_dir / 'run' / self.current_initial_date.strftime('%Y-%m-%d')
+        if not model_log_file.exists():
+            model_log_file.parent.mkdir(parents=True, exist_ok=True)
+            model_log_file.touch()
 
+        executable_command = 'xbeach params.txt'
+        self.work_dir = self.work_dir / "run" / f"{self.current_initial_date.strftime('%Y-%m-%d')}_{self.current_final_date.strftime('%Y-%m-%d')}"
         self.run_executable(executable_command, self.work_dir, model_log_file)
