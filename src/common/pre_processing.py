@@ -22,7 +22,7 @@ def run_block(logger, block, run_args, **kwargs):
     i.e. with an exit code different from 0, so that the next period is not run without its pre-processing.
     """
     #result = subprocess.run(run_args, capture_output=True, text=True)
-    result = subprocess.run(run_args)
+    result = subprocess.run(run_args, **kwargs)
     if result.returncode != 0:
         logger.info(PRE_PROCESSING_STRING + "NOT SUCCESSFUL " + block + " (exit code " + str(result.returncode) + ")")
         raise ValueError(PRE_PROCESSING_STRING + block + " ended with exit code " + str(result.returncode))
@@ -66,17 +66,23 @@ def execute(yaml, logger, current_initial_date, current_final_date,repeat_index)
                 dat_date_change(Path(block_dict['CONFIG_FILEPATH']), logger, current_initial_date, current_final_date)
 
             if 'FLAGS' in block_keys:
-                flags_array = block_dict['FLAGS'].split(" ")
-                run_array = [block_dict['EXE_PATH']] + flags_array + [block_dict['CONFIG_FILEPATH']]
+                flags = block_dict['FLAGS']
+                run_options = {}
+                if isinstance(flags, list):
+                    run_array = [block_dict['EXE_PATH'], *map(str, flags)]
+                    folder_of = block_dict.get('CONFIG_FILEPATH') or block_dict['EXE_PATH']
+                    run_options['cwd'] = Path(folder_of).parent
+                else:
+                    run_array = [block_dict['EXE_PATH'], *flags.split(" "), block_dict['CONFIG_FILEPATH']]
                 if 'OUTPUT_TO_FILE' in block_keys and block_dict['OUTPUT_TO_FILE']:
                     with open(block_dict['OUTPUT_FILEPATH'], 'w') as log:
-                        run_block(logger, block, run_array, stdout=log)
+                        run_block(logger, block, run_array, stdout=log, **run_options)
                         log.close()
                 else:
                     trigger.write(current_initial_date, current_final_date, status="Running")
                     
                     logger.info(PRE_PROCESSING_STRING + block_dict['EXE_PATH'])
-                    run_block(logger, block, run_array)
+                    run_block(logger, block, run_array, **run_options)
                     
                     if check_log == True:
                         status_stop=open_log(filename_check)

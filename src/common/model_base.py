@@ -251,6 +251,12 @@ class ModelBase(ABC):
             return initial_date.replace(day=1, month=initial_date.month + 1, minute=00, hour=00, second=00)
         return initial_date + datetime.timedelta(days=self.yaml['SIMULATION']['DAYS_PER_RUN'])
 
+    def _run_pre_processing(self, repeat_index):
+        """Run this period's processing blocks with the current dates and repeat index."""
+        self.logger.info("Executing Pre Processing")
+        pre_processing.execute(self.yaml, self.logger, self.current_initial_date, self.current_final_date,
+                               repeat_index)
+
     def _run_period(self, repeat_index: int):
         """Run the pre-processing, the model and the post-processing of the current period.
 
@@ -266,9 +272,7 @@ class ModelBase(ABC):
         artconfig = self.yaml['ART']
 
         if artconfig.get('PRE_PROCESSING'):
-            self.logger.info("Executing Pre Processing")
-            pre_processing.execute(self.yaml, self.logger, self.current_initial_date, self.current_final_date,
-                                   repeat_index)
+            self._run_pre_processing(repeat_index)
 
         if artconfig.get('RUN_SIMULATION'):
             self.trigger.check(repeat_index, self.current_initial_date)
@@ -310,25 +314,34 @@ class ModelBase(ABC):
         """bool: Whether OPENMP.ENABLE is on in the model section."""
         return bool(self.config.get('OPENMP', {}).get('ENABLE', False))
 
-    def run_executable(self, exe_commands, cwd, log_file):
-        """Run the model executable (serial, OpenMP or MPI), writing its stdout to `log_file`.
+    def run_executable(self, exe_commands, cwd, log_file, *, merge_stderr=False):
+        """Run a model command, log its output and return the completed process.
 
         Parameters
         ----------
-        exe_path : str or Path
-            Path of the model executable.
-        cwd : str or Path
-            Working directory of the run.
+        exe_commands : str, Path, list or tuple
+            An argument for the configured executable, or a complete argument
+            vector for a model that builds its own command.
+        cwd : str, Path or None
+            Working directory of the process. None inherits the current directory.
         log_file : str or Path
-            File where the stdout of the run is written. It is overwritten if it exists.
+            File to overwrite with the process output.
+        merge_stderr : bool
+            Include standard error in the log.
         """
-        mode = "MPI" if self.mpi_enabled else "OpenMP" if self.openmp_enabled else "serial"
-        self.logger.info(f"Starting {self.name} run ({mode})")
-
-        self._run_command(exe_commands)
+        if isinstance(exe_commands, (list, tuple)):
+            command = exe_commands
+            env = None
+        else:
+            mode = "MPI" if self.mpi_enabled else "OpenMP" if self.openmp_enabled else "serial"
+            self.logger.info(f"Starting {self.name} run ({mode})")
+            print(log_file)
+            command = self._run_command(exe_commands)
+            env = self._run_env()
 
         with open(log_file, "w+") as output_file:
-            subprocess.run(self._run_command(exe_commands), cwd=cwd, stdout=output_file, env=self._run_env())
+            output_options = {"stderr": subprocess.STDOUT} if merge_stderr else {}
+            return subprocess.run(command, cwd=cwd, stdout=output_file, env=env, **output_options)
 
     def _run_command(self, exe_commands) -> list:
         """Command that runs the executable.
