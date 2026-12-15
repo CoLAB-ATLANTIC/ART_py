@@ -1,12 +1,10 @@
 import datetime
 import re
 
-# import mohid.util.constants as static
-import utils.constants as static
+from pathlib import Path
 
-import common.pre_processing as pre_processing
-import common.post_processing as post_processing
 from common.model_base import ModelBase
+
 
 class NonStandardModel(ModelBase):
     """ Model that ART does not run itself: only the pre-processing and post-processing blocks of the yaml
@@ -15,10 +13,14 @@ class NonStandardModel(ModelBase):
 
     def __init__(self, art, name):
         super().__init__(art, name)
+        self.config = self.yaml['OVERTOP']
 
-    def execute(self):
-        self.logger.info("Executing non-standard model for module: " + self.name)
-        super().execute()
+    def run_model(self):
+        model_log_file = Path(self.yaml['ART']['LOG']['FOLDER_PATH']) / "Overtop" / f"{self.current_initial_date.strftime('%Y-%m-%d')}.log"
+        if not model_log_file.exists():
+            model_log_file.parent.mkdir(parents=True, exist_ok=True)
+            model_log_file.touch()
 
-    def run_simulation(self, repeat_index: int):
-        self.logger.info("Non-standard model " + self.name + " has no simulation step. Skipping RUN_SIMULATION.")
+        executable_command = 'overtop_processor.py'
+        self.work_dir = self.work_dir / "work" / "Runup"
+        self.run_executable(executable_command, self.work_dir, model_log_file)

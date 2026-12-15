@@ -68,6 +68,7 @@ class ModelBase(ABC):
         pass
 
     def run_simulation(self, repeat_index: int):
+
         main_path = self.config.get('MAIN_PATH')
         if not main_path:
             raise ValueError("MAIN_PATH is required to run the model.")
