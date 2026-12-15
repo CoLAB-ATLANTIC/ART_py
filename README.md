@@ -17,6 +17,15 @@ or
 python path/to/art.py /path/to/art.yaml
 ```
 
+## Dependencies
+ART is written in Python 3.11 but should run on any Python 3.6+ version. Since all the dependencies are not heavy and scientific, it is strongly recommended to use a virtual environment with Pyenv. The dependencies are listed in `requirements.txt` and can be installed with:
+
+```bash
+PYENV_VERSION=3.11.11 pyenv exec python -m venv /path/to/env/for/art
+source /path/to/env/for/art/bin/activate
+pip install -r requirements.txt
+```
+
 ## YAML sections
 
 ### `ART`
