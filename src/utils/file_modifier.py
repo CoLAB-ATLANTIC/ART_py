@@ -1,6 +1,7 @@
 import re
 import utils.constants as static
 
+DAT_ENCODING = "latin-1"
 
 # Converts a datetime object to the MOHID date format.
 def date_to_mohid_date(date):
@@ -17,7 +18,7 @@ If not found it will create a new line using line_creator function.
 
 def modify_line(file, parameter, new_value, logger):
     changed = False
-    text = file.read_text()
+    text = file.read_text(encoding=DAT_ENCODING)
     lines = text.split("\n")
     for i in range(0, len(lines)):
         if re.search("^" + parameter, lines[i]):
@@ -30,12 +31,12 @@ def modify_line(file, parameter, new_value, logger):
         logger.info("Adding " + parameter + " VALUE to " + file.__str__() + " : " + new_value)
         lines.append('{0:30}{1}'.format(parameter, ": " + new_value))
     text = "\n".join(lines)
-    file.write_text(text)
+    file.write_text(text, encoding=DAT_ENCODING)
 
 
 def modify_end_dat_date(file, new_value, logger):
     changed = False
-    text = file.read_text()
+    text = file.read_text(encoding=DAT_ENCODING)
     lines = text.split("\n")
     for i in range(0, len(lines)):
         if re.search("^END", lines[i]):
@@ -48,12 +49,12 @@ def modify_end_dat_date(file, new_value, logger):
         logger.info("Adding END VALUE to " + file.__str__() + " : " + new_value)
         lines.append('{0:30}{1}'.format("END", ": " + new_value))
     text = "\n".join(lines)
-    file.write_text(text)
+    file.write_text(text, encoding=DAT_ENCODING)
 
 
 def modify_start_dat_date(file, new_value, logger):
     changed = False
-    text = file.read_text()
+    text = file.read_text(encoding=DAT_ENCODING)
     lines = text.split("\n")
     for i in range(0, len(lines)):
         if re.search("^START", lines[i]):
@@ -66,4 +67,4 @@ def modify_start_dat_date(file, new_value, logger):
         logger.info("Adding START VALUE to " + file.__str__() + " : " + new_value)
         lines.append('{0:30}{1}'.format("START", ": " + new_value))
     text = "\n".join(lines)
-    file.write_text(text)
+    file.write_text(text, encoding=DAT_ENCODING)

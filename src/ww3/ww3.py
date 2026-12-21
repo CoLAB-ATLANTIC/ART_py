@@ -130,6 +130,7 @@ class WW3(ModelBase):
                     if archive_root:
                         for path in self.expected_netcdf_files(data_path):
                             path.unlink(missing_ok=True)
+                print(image,data_path,step,name)
                 self.run_step(image, data_path, step, name)
 
             if name in parents and not (data_path / NEST_OUTPUT_FILENAME).is_file():
