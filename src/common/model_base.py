@@ -335,7 +335,6 @@ class ModelBase(ABC):
         else:
             mode = "MPI" if self.mpi_enabled else "OpenMP" if self.openmp_enabled else "serial"
             self.logger.info(f"Starting {self.name} run ({mode})")
-            print(log_file)
             command = self._run_command(exe_commands)
             env = self._run_env()
 

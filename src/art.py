@@ -58,8 +58,9 @@ class ART:
         try:
             for module_name, (label, run) in KNOWN_MODULES.items():
                 if modules.get(module_name):
-                    self.logger.info(f"Starting {label} module")
-                    run(self)
+                    if modules[module_name] in [1, True]:
+                        self.logger.info(f"Starting {label} module")
+                        run(self)
             # Any other enabled module only runs its pre-processing and post-processing
             for module_name, enabled in modules.items():
                 if enabled and module_name not in KNOWN_MODULES:

@@ -2,26 +2,56 @@ from pathlib import Path
 from shutil import copy
 import os
 
+def create_mohid_folder_structure(config: dict, model: dict) -> None:
+    """Create the directory structure required by a MOHID model.
 
-def create_model_folder_structure(yaml: dict, model: dict):
-    if yaml['ART']['MODULE']['MOHID_WATER']:
-        main_path = Path(yaml['MOHID_WATER']['MAIN_PATH'])
-    elif yaml['ART']['MODULE']['MOHID_LAND']:
-        main_path = Path(yaml['MOHID_LAND']['MAIN_PATH'])
-    
-    model_path = main_path / model['PATH']
-    
-    if not os.path.isdir(main_path / "GeneralData/"):
-        os.makedirs(main_path / "GeneralData/Bathymetry")
-        os.makedirs(main_path / "GeneralData/BoundaryConditions")
-        os.makedirs(main_path / "GeneralData/TimeSeries")
-    if not os.path.isdir(model_path / "res/"):
-        os.makedirs(model_path / "res/Run1/")
-    if not os.path.isdir(model_path / "data/"):
-        os.makedirs(model_path / "data/")
-    if not os.path.isdir(model_path / "exe/"):
-        os.makedirs(model_path / "exe/")
+    Create shared general data directories and model-specific directories
+    based on the active MOHID module. Existing directories are preserved.
 
+    Parameters
+    ----------
+    config : dict
+        Configuration dictionary containing the active MOHID module
+        and its corresponding main directory path.
+    model : dict
+        Model configuration dictionary containing the model's relative
+        directory path under the 'PATH' key.
+
+    Returns
+    -------
+    None
+
+    Raises
+    ------
+    ValueError
+        If neither MOHID_WATER nor MOHID_LAND is enabled.
+    KeyError
+        If a required configuration key is missing.
+    OSError
+        If a directory cannot be created due to filesystem errors.
+    """
+    modules = config["ART"]["MODULE"]
+
+    if modules["MOHID_WATER"]:
+        main_path = Path(config["MOHID_WATER"]["MAIN_PATH"])
+    elif modules["MOHID_LAND"]:
+        main_path = Path(config["MOHID_LAND"]["MAIN_PATH"])
+    else:
+        raise ValueError("No active MOHID module found.")
+
+    model_path = main_path / model["PATH"]
+
+    directories = [
+        main_path / "GeneralData" / "Bathymetry",
+        main_path / "GeneralData" / "BoundaryConditions",
+        main_path / "GeneralData" / "TimeSeries",
+        model_path / "res" / "Run1",
+        model_path / "data",
+        model_path / "exe",
+    ]
+
+    for directory in directories:
+        directory.mkdir(parents=True, exist_ok=True)
 
 def copy_files(files, destination: Path, label, logger):
     """ Copies files into destination, creating it if needed. Nothing is done (no folder created) if files is empty. """
