@@ -29,7 +29,7 @@ class MohidWater(ModelBase):
         super().__init__(art, "MOHID Water")
         self.config = self.yaml['MOHID_WATER']
 
-    def run_simulation(self, repeat_index: int):
+    def run_model(self):
         main_path = Path(self.config['MAIN_PATH'])
         models = self.config['MODELS']
 
@@ -45,7 +45,6 @@ class MohidWater(ModelBase):
             self.backup_decomposedfiles()
 
         self.backup_simulation()
-
     @property
     def run_consolidation_enabled(self) -> bool:
         """ MohidDDC is run after every MPI run unless RUN_MOHID_CONSOLIDATION is 0. """
@@ -71,7 +70,8 @@ class MohidWater(ModelBase):
     def run_mohid(self):
         tree_path = self.config['TREE_PATH']
         exe_path = Path(self.config['EXE_PATH'])
-        output_file_name = Path(tree_path + "MOHID_RUN_" + self.current_initial_date.strftime("%Y-%m-%d") + ".log")
+        # output_file_name = Path(tree_path + "MOHID_RUN_" + self.current_initial_date.strftime("%Y-%m-%d") + ".log")
+        output_file_name = self.yaml['ART']['LOG']['FOLDER_PATH'] + "/MOHID_RUN_" + self.current_initial_date.strftime("%Y-%m-%d") + ".log"
 
         self.run_executable(exe_path, os.path.dirname(tree_path), output_file_name)
         self._verify_log(output_file_name, MOHID_SUCCESS_MESSAGES, "MOHID RUN")

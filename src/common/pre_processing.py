@@ -38,7 +38,6 @@ def open_log(filename):
     f.close()
 
 def dat_date_change(file_path, logger, current_initial_date, current_final_date):
-    print('aqui')
     file_modifier.modify_start_dat_date(file_path, file_modifier.date_to_mohid_date(current_initial_date), logger)
     file_modifier.modify_end_dat_date(file_path, file_modifier.date_to_mohid_date(current_final_date), logger)
 
@@ -67,7 +66,6 @@ def execute(yaml, logger, current_initial_date, current_final_date,repeat_index)
             if 'DAT_DATE_CHANGE' in block_keys and block_dict['DAT_DATE_CHANGE']:
                 dat_date_change(Path(block_dict['CONFIG_FILEPATH']), logger, current_initial_date, current_final_date)
 
-            print('passing by')
             if 'FLAGS' in block_keys:
                 flags = block_dict['FLAGS']
                 run_options = {}
