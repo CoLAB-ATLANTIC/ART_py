@@ -1,6 +1,7 @@
 from logging import error
 import common.yaml.yaml_lib as yaml_lib
 from mohid.mohid_water import MohidWater
+from ww3.ww3 import WW3
 from xbeach.xbeach import XBeach
 import nonstandard.nonstandard as nonstandard
 import common.MailClient as mail
@@ -30,6 +31,7 @@ def get_log_file(yaml):
 KNOWN_MODULES = {
     'MOHID_WATER': ("MOHID Water", lambda art: MohidWater(art).execute()),
     'XBEACH': ("XBeach", lambda art: XBeach(art).execute()),
+    'WW3': ("WW3", lambda art: WW3(art).execute()),
 }
 
 class ART:
@@ -56,8 +58,9 @@ class ART:
         try:
             for module_name, (label, run) in KNOWN_MODULES.items():
                 if modules.get(module_name):
-                    self.logger.info(f"Starting {label} module")
-                    run(self)
+                    if modules[module_name] in [1, True]:
+                        self.logger.info(f"Starting {label} module")
+                        run(self)
             # Any other enabled module only runs its pre-processing and post-processing
             for module_name, enabled in modules.items():
                 if enabled and module_name not in KNOWN_MODULES:

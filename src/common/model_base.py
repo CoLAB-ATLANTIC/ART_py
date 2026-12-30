@@ -64,20 +64,31 @@ class ModelBase(ABC):
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def run_model(self):
+    def run_model(self,model=None):
         pass
 
     def run_simulation(self, repeat_index: int):
-
+        self.config = self.yaml[self.name]
         main_path = self.config.get('MAIN_PATH')
+
         if not main_path:
             raise ValueError("MAIN_PATH is required to run the model.")
+        else:
+            main_path = Path(main_path).expanduser().resolve()
 
-        self.work_dir = Path(main_path).expanduser().resolve()
+        self.work_dir = main_path
         if not self.work_dir.is_dir():
-            raise ValueError(f"Working directory does not exist: {self.work_dir}")
+            raise NotADirectoryError(f"Working directory does not exist or is not a directory: {self.work_dir}")
 
-        self.run_model()
+        if self.config.get('MODELS'): # running with models keyword (domains are known in advance)
+            grid_models = self.get_grids()
+            for model in grid_models:
+                self.run_model(model)
+        else:  # running without models keyword (domains ara unknown in advance)
+            print("Running solo model")
+           
+            
+        # self.run_model()
 
 
     def _trigger_folder(self) -> Path:
@@ -252,6 +263,12 @@ class ModelBase(ABC):
             return initial_date.replace(day=1, month=initial_date.month + 1, minute=00, hour=00, second=00)
         return initial_date + datetime.timedelta(days=self.yaml['SIMULATION']['DAYS_PER_RUN'])
 
+    def _run_pre_processing(self, repeat_index):
+        """Run this period's processing blocks with the current dates and repeat index."""
+        self.logger.info("Executing Pre Processing")
+        pre_processing.execute(self.yaml, self.logger, self.current_initial_date, self.current_final_date,
+                               repeat_index)
+
     def _run_period(self, repeat_index: int):
         """Run the pre-processing, the model and the post-processing of the current period.
 
@@ -267,9 +284,7 @@ class ModelBase(ABC):
         artconfig = self.yaml['ART']
 
         if artconfig.get('PRE_PROCESSING'):
-            self.logger.info("Executing Pre Processing")
-            pre_processing.execute(self.yaml, self.logger, self.current_initial_date, self.current_final_date,
-                                   repeat_index)
+            self._run_pre_processing(repeat_index)
 
         if artconfig.get('RUN_SIMULATION'):
             self.trigger.check(repeat_index, self.current_initial_date)
@@ -311,25 +326,33 @@ class ModelBase(ABC):
         """bool: Whether OPENMP.ENABLE is on in the model section."""
         return bool(self.config.get('OPENMP', {}).get('ENABLE', False))
 
-    def run_executable(self, exe_commands, cwd, log_file):
-        """Run the model executable (serial, OpenMP or MPI), writing its stdout to `log_file`.
+    def run_executable(self, exe_commands, cwd, log_file, *, merge_stderr=False):
+        """Run a model command, log its output and return the completed process.
 
         Parameters
         ----------
-        exe_path : str or Path
-            Path of the model executable.
-        cwd : str or Path
-            Working directory of the run.
+        exe_commands : str, Path, list or tuple
+            An argument for the configured executable, or a complete argument
+            vector for a model that builds its own command.
+        cwd : str, Path or None
+            Working directory of the process. None inherits the current directory.
         log_file : str or Path
-            File where the stdout of the run is written. It is overwritten if it exists.
+            File to overwrite with the process output.
+        merge_stderr : bool
+            Include standard error in the log.
         """
-        mode = "MPI" if self.mpi_enabled else "OpenMP" if self.openmp_enabled else "serial"
-        self.logger.info(f"Starting {self.name} run ({mode})")
-
-        self._run_command(exe_commands)
+        if isinstance(exe_commands, (list, tuple)):
+            command = exe_commands
+            env = None
+        else:
+            mode = "MPI" if self.mpi_enabled else "OpenMP" if self.openmp_enabled else "serial"
+            self.logger.info(f"Starting {self.name} run ({mode})")
+            command = self._run_command(exe_commands)
+            env = self._run_env()
 
         with open(log_file, "w+") as output_file:
-            subprocess.run(self._run_command(exe_commands), cwd=cwd, stdout=output_file, env=self._run_env())
+            output_options = {"stderr": subprocess.STDOUT} if merge_stderr else {}
+            return subprocess.run(command, cwd=cwd, stdout=output_file, env=env, **output_options)
 
     def _run_command(self, exe_commands) -> list:
         """Command that runs the executable.
@@ -389,3 +412,47 @@ class ModelBase(ABC):
         if self.openmp_enabled and 'TOTAL_PROCESSORS' in self.config['OPENMP']:
             return {**os.environ, 'OMP_NUM_THREADS': str(self.config['OPENMP']['TOTAL_PROCESSORS'])}
         return None
+
+    def get_grids(self):
+        """Return resolved grid configs in YAML order, with each parent before its children."""
+        models = self.config.get('MODELS')
+        if models is not None:
+            if not isinstance(models, dict):
+                raise ValueError("MODELS must be a mapping of model keys to grid configurations.")
+            grids = list(models.values())
+            section = "MODELS"
+        else:
+            grids = self.config.get('GRIDS') or []
+            if not isinstance(grids, list):
+                raise ValueError("GRIDS must be a list of grid configurations.")
+            section = "GRIDS"
+
+        # print("Grids: ", grids)
+        nested = bool(grids)
+        if not grids:
+            data_path = self.config.get('DATA_PATH') or self.config.get('MAIN_PATH')
+            if not data_path:
+                raise ValueError("WW3 requires DATA_PATH, MAIN_PATH or MODELS.")
+            grids = [{'NAME': None, 'PATH': data_path}]
+
+        resolved_grids = []
+        seen = set()
+        for grid in grids:
+            if not isinstance(grid, dict):
+                raise ValueError(f"{section} entries must be grid configurations.")
+            name = grid.get('NAME')
+            parent = grid.get('PARENT')
+            if nested and (not isinstance(name, str) or not re.fullmatch(r"[\w.-]+", name)
+                           or name in {".", ".."} or name in seen):
+                raise ValueError(f"{section} requires a unique grid name, got {name!r}.")
+            if parent and (not isinstance(parent, str) or parent not in seen):
+                raise ValueError(f"Grid {name} has PARENT {parent}, which must be listed before it.")
+            if not grid.get('PATH'):
+                raise ValueError(f"Grid {name} requires PATH.")
+            path = Path(grid['PATH']).expanduser().resolve()
+            if not path.is_dir():
+                raise ValueError(f"Working directory does not exist: {path}")
+            resolved_grids.append({**grid, 'PATH': path})
+            seen.add(name)
+
+        return resolved_grids
