@@ -159,9 +159,9 @@ class Trigger:
             raise ValueError("Trigger condition file " + str(dat_file) + " does not exist.")
 
         if self.config.get('CONDITION_DAT_DATE_CHANGE', True):
-            file_modifier.modify_start_dat_date(dat_file, file_modifier.date_to_mohid_date(current_initial_date),
+            file_modifier.modify_start_dat_date(dat_file, file_modifier.date_to_midnight_date(current_initial_date),
                                                 self.logger)
-            file_modifier.modify_end_dat_date(dat_file, file_modifier.date_to_mohid_date(current_final_date),
+            file_modifier.modify_end_dat_date(dat_file, file_modifier.date_to_midnight_date(current_final_date),
                                               self.logger)
 
         self.logger.info("Checking trigger condition of " + self.name + ": " + script + " " + str(dat_file))
@@ -222,9 +222,9 @@ class Trigger:
                 file.write(self.name + ' finished for the following period:')
 
             file.write('\n')
-            file.write('START                         : ' + file_modifier.date_to_mohid_date(current_initial_date))
+            file.write('START                         : ' + file_modifier.date_to_midnight_date(current_initial_date))
             file.write('\n')
-            file.write('END                           : ' + file_modifier.date_to_mohid_date(current_final_date))
+            file.write('END                           : ' + file_modifier.date_to_midnight_date(current_final_date))
             file.write('\n')
 
             if status == "Running":

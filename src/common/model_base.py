@@ -84,11 +84,8 @@ class ModelBase(ABC):
             grid_models = self.get_grids()
             for model in grid_models:
                 self.run_model(model)
-        else:  # running without models keyword (domains ara unknown in advance)
-            print("Running solo model")
-           
-            
-        # self.run_model()
+        else:  # running without models keyword (domains are unknown in advance)
+            self.run_model()
 
 
     def _trigger_folder(self) -> Path:

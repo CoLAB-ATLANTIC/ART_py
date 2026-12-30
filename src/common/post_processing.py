@@ -38,8 +38,8 @@ def open_log(filename):
 
 
 def dat_date_change(file_path, logger, current_initial_date, current_final_date):
-    file_modifier.modify_start_dat_date(file_path, file_modifier.date_to_mohid_date(current_initial_date), logger)
-    file_modifier.modify_end_dat_date(file_path, file_modifier.date_to_mohid_date(current_final_date), logger)
+    file_modifier.modify_start_dat_date(file_path, file_modifier.date_to_midnight_date(current_initial_date), logger)
+    file_modifier.modify_end_dat_date(file_path, file_modifier.date_to_midnight_date(current_final_date), logger)
 
 def execute(yaml, logger, current_initial_date, current_final_date,repeat_index):
     
