@@ -64,19 +64,31 @@ class ModelBase(ABC):
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def run_model(self):
+    def run_model(self,model=None):
         pass
 
     def run_simulation(self, repeat_index: int):
+        self.config = self.yaml[self.name]
         main_path = self.config.get('MAIN_PATH')
+
         if not main_path:
             raise ValueError("MAIN_PATH is required to run the model.")
+        else:
+            main_path = Path(main_path).expanduser().resolve()
 
-        self.work_dir = Path(main_path).expanduser().resolve()
+        self.work_dir = main_path
         if not self.work_dir.is_dir():
-            raise ValueError(f"Working directory does not exist: {self.work_dir}")
+            raise NotADirectoryError(f"Working directory does not exist or is not a directory: {self.work_dir}")
 
-        self.run_model()
+        if self.config.get('MODELS'): # running with models keyword (domains are known in advance)
+            grid_models = self.get_grids()
+            for model in grid_models:
+                self.run_model(model)
+        else:  # running without models keyword (domains ara unknown in advance)
+            print("Running solo model")
+           
+            
+        # self.run_model()
 
 
     def _trigger_folder(self) -> Path:
@@ -400,3 +412,47 @@ class ModelBase(ABC):
         if self.openmp_enabled and 'TOTAL_PROCESSORS' in self.config['OPENMP']:
             return {**os.environ, 'OMP_NUM_THREADS': str(self.config['OPENMP']['TOTAL_PROCESSORS'])}
         return None
+
+    def get_grids(self):
+        """Return resolved grid configs in YAML order, with each parent before its children."""
+        models = self.config.get('MODELS')
+        if models is not None:
+            if not isinstance(models, dict):
+                raise ValueError("MODELS must be a mapping of model keys to grid configurations.")
+            grids = list(models.values())
+            section = "MODELS"
+        else:
+            grids = self.config.get('GRIDS') or []
+            if not isinstance(grids, list):
+                raise ValueError("GRIDS must be a list of grid configurations.")
+            section = "GRIDS"
+
+        # print("Grids: ", grids)
+        nested = bool(grids)
+        if not grids:
+            data_path = self.config.get('DATA_PATH') or self.config.get('MAIN_PATH')
+            if not data_path:
+                raise ValueError("WW3 requires DATA_PATH, MAIN_PATH or MODELS.")
+            grids = [{'NAME': None, 'PATH': data_path}]
+
+        resolved_grids = []
+        seen = set()
+        for grid in grids:
+            if not isinstance(grid, dict):
+                raise ValueError(f"{section} entries must be grid configurations.")
+            name = grid.get('NAME')
+            parent = grid.get('PARENT')
+            if nested and (not isinstance(name, str) or not re.fullmatch(r"[\w.-]+", name)
+                           or name in {".", ".."} or name in seen):
+                raise ValueError(f"{section} requires a unique grid name, got {name!r}.")
+            if parent and (not isinstance(parent, str) or parent not in seen):
+                raise ValueError(f"Grid {name} has PARENT {parent}, which must be listed before it.")
+            if not grid.get('PATH'):
+                raise ValueError(f"Grid {name} requires PATH.")
+            path = Path(grid['PATH']).expanduser().resolve()
+            if not path.is_dir():
+                raise ValueError(f"Working directory does not exist: {path}")
+            resolved_grids.append({**grid, 'PATH': path})
+            seen.add(name)
+
+        return resolved_grids

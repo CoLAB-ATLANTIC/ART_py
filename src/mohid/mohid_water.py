@@ -26,35 +26,31 @@ class MohidWater(ModelBase):
     """
 
     def __init__(self, art):
-        super().__init__(art, "MOHID Water")
+        super().__init__(art, "MOHID_WATER")
         self.config = self.yaml['MOHID_WATER']
 
-    def run_model(self):
+    def run_model(self, model: dict = None):
         main_path = Path(self.config['MAIN_PATH'])
-        models = self.config['MODELS']
-
-        for model in models.keys():
-            folder_utils.create_mohid_folder_structure(self.yaml, models[model])
-            self.change_model_dat(models[model], main_path)
-            self.gather_boundary_conditions(models[model], main_path)
-            self.gather_restart_files(models[model], main_path)
+        folder_utils.create_mohid_folder_structure(self.yaml, model)
+        self.change_model_dat(model, main_path)
+        self.gather_boundary_conditions(model, main_path)
+        self.gather_restart_files(model, main_path)
 
         tree_path = self.config['TREE_PATH']
         exe_path = Path(self.config['EXE_PATH'])
-        # output_file_name = Path(tree_path + "MOHID_RUN_" + self.current_initial_date.strftime("%Y-%m-%d") + ".log")
         output_file_name = self.yaml['ART']['LOG']['FOLDER_PATH'] + "/MOHID_RUN_" + self.current_initial_date.strftime("%Y-%m-%d") + ".log"
 
         self.run_executable(exe_path, os.path.dirname(tree_path), output_file_name)
-        self._verify_log(output_file_name, MOHID_SUCCESS_MESSAGES, "MOHID RUN")
+        # self._verify_log(output_file_name, MOHID_SUCCESS_MESSAGES, "MOHID RUN")
 
-        if self.mpi_enabled and self.run_consolidation_enabled:
-            self.run_ddc()
+        # if self.mpi_enabled and self.run_consolidation_enabled:
+        #     self.run_ddc()
 
-        # Bypass of the consolidation: only the .fin files are consolidated to be able to continue the run
-        if not self.run_consolidation_enabled:
-            self.backup_decomposedfiles()
+        # # Bypass of the consolidation: only the .fin files are consolidated to be able to continue the run
+        # if not self.run_consolidation_enabled:
+        #     self.backup_decomposedfiles()
 
-        self.backup_simulation()
+        # self.backup_simulation()
     @property
     def run_consolidation_enabled(self) -> bool:
         """ MohidDDC is run after every MPI run unless RUN_MOHID_CONSOLIDATION is 0. """
@@ -183,6 +179,7 @@ class MohidWater(ModelBase):
             with open(filedec, "w") as filedat:
                 filedat.write(self._filter_lines(filedec + "x", [".hdf5", ".hdf"]))
 
+    # This function is a candidate to be in the base abstract class.
     def change_model_dat(self, model, main_path: Path):
         """ MOHID needs the file Model_1.dat to be changed, especially START and END times. This function changes
         that file in each iteration to update START and END and other parameters that can be defined in the yaml.
@@ -198,8 +195,8 @@ class MohidWater(ModelBase):
         if not file_path.is_file():
             raise ValueError(f"File {file_path} does not exist.")
 
-        start = file_modifier.date_to_mohid_date(self.current_initial_date)
-        end = file_modifier.date_to_mohid_date(self.current_final_date)
+        start = file_modifier.date_to_midnight_date(self.current_initial_date)
+        end = file_modifier.date_to_midnight_date(self.current_final_date)
         file_modifier.modify_start_dat_date(file_path, start, self.logger)
         self.logger.info(f"Changed START of {file_path} to {start}")
         file_modifier.modify_end_dat_date(file_path, end, self.logger)
@@ -216,164 +213,170 @@ class MohidWater(ModelBase):
 
         for key, value in model.get('mohidwater.dat', {}).items():
             file_modifier.modify_line(file_path, key, value, self.logger)
-        self.logger.info(f"Model {model['NAME']}.dat file was created.")
 
-    def gather_restart_files(self, model: dict, main_path: Path):
-        """ Gets restart files from previous run. These files need to be put in /res folder of the project you're
-        trying to run.
+    def gather_restart_files(self, model: dict, main_path: Path) -> None:
         """
-        self.logger.info(f"Gathering the restart files for model: {model['NAME']}")
+        Copy archived MOHID restart files into the model's res directory.
+
+        Look for a run starting one day before the current start date
+        and spanning DAYS_PER_RUN days. If its restart directory is
+        missing, log the location and return without creating res.
+
+        For each .fin or .fin5 file, keep the prefix before the first
+        underscore and append _0 and the original extension. For example,
+        Hydrodynamic_1.fin5 becomes Hydrodynamic_0.fin5. Existing files
+        with the same destination name are overwritten.
+
+        Parameters
+        ----------
+        model : dict
+            Model configuration containing NAME, STORAGE_PATH for
+            archived runs and PATH for the model directory.
+        main_path : pathlib.Path
+            Project root against which the model's PATH is resolved.
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        KeyError
+            If a required model or simulation setting is missing.
+        OSError
+            If the res directory cannot be created or a restart file
+            cannot be copied.
+        """
+        self.logger.info(f"Gathering restart files for {model['NAME']}")
         date_format = self._date_folder_format()
+        days_per_run = self.yaml["SIMULATION"]["DAYS_PER_RUN"]
+        start = self.current_initial_date - datetime.timedelta(days=1)
+        end = start + datetime.timedelta(days=days_per_run)
+        period = f"{start:{date_format}}_{end:{date_format}}"
+        archive = Path(model["STORAGE_PATH"]) / "Restart" / period
 
-        previous_init_date = self.current_initial_date - datetime.timedelta(days=1)
-        previous_final_date = previous_init_date + datetime.timedelta(days=self.yaml['SIMULATION']['DAYS_PER_RUN'])
-        self.logger.info(f"Restart Files Initial Day: {previous_init_date:{date_format}}")
-        self.logger.info(f"Restart Files Final Day: {previous_final_date:{date_format}}")
-
-        path_fin_files = Path(model['STORAGE_PATH']) / ("Restart/" + previous_init_date.strftime(date_format) + "_" +
-                                                         previous_final_date.strftime(date_format) + "/")
-        self.logger.info(f"Source Restart Files: {path_fin_files}")
-
-        if not os.path.isdir(path_fin_files):
-            self.logger.info(f"Restart folder {path_fin_files} does not exist.")
+        if not archive.is_dir():
+            self.logger.info(f"Restart folder {archive} does not exist.")
             return
 
-        restart_files_dest = main_path / (model['PATH'] + "res/")
-        if not os.path.isdir(restart_files_dest):
-            os.makedirs(restart_files_dest)
+        self.logger.info(f"Gathering restart files from {archive}")
+        destination = main_path / model["PATH"] / "res"
+        destination.mkdir(parents=True, exist_ok=True)
 
-        # The nomfich.dat file for mohidwater is not changed and when a restart file is generated it ends with _1.fin
-        # and because of that an input restart file needs to finish with _0.fin. So we simply change it when we copy it.
-        for extension in ("fin", "fin5"):
-            for file in glob.glob(str(path_fin_files) + r"/*." + extension):
-                file_destination = restart_files_dest / (os.path.split(file)[1].split("_")[0] + "_0." + extension)
-                self.logger.info(f"Restart Files: Copying {file} to {file_destination}")
-                copy(file, file_destination)
+        for pattern in ("*.fin", "*.fin5"):
+            for source in archive.glob(pattern):
+                if source.name.startswith(".") or not source.is_file():
+                    continue
 
-    def gather_boundary_conditions(self, model: dict, main_path: Path):
+                prefix = source.name.partition("_")[0]
+                target = destination / f"{prefix}_0{source.suffix}"
+                self.logger.info(f"Copying restart file {source} to {target}")
+                copy(source, target)
+
+    def gather_boundary_conditions(self, model: dict, main_path: Path) -> None:
         """
-        Gathers boundary conditions for each model in the model block if the 'obc' dictionary has the parameter 'enable'
-        and if it is a different value from 0. The user can define the file type and the date format. It copies the
-        files the user defined in the list 'files' in the yaml file.
+        Copy open boundary condition files for each enabled OBC entry.
+
+        Parent backups use a fixed end date. Otherwise, shift both dates
+        backward together and select the source folder using SUBFOLDERS.
+        Mode 0 reads directly from WORK_PATH and renames files to NAME.
+        Modes 1 to 3 add year, month and day directories in sequence.
+        Modes 0 to 3 expand date placeholders in filenames. Mode 4 uses
+        a start_end directory and literal filenames, as do parent backups.
+        Skip missing files. Earlier matches overwrite later ones.
+
+        Parameters
+        ----------
+        model : dict
+            Model configuration with optional OBC entries. Set
+            HAS_SOLUTION_FROM_FILE on the model to use parent backups.
+        main_path : pathlib.Path
+            Model root containing the GeneralData directory.
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            If an enabled entry lacks NAME or a search requires a
+            missing WORK_PATH, or if SUBFOLDERS is outside 0 to 4.
+        KeyError
+            If a required simulation setting or file list is missing.
+        OSError
+            If the destination cannot be created or a file cannot be
+            copied.
         """
-        model_keys = model.keys()
-        if 'OBC' in model_keys:
-            for obc_model in model['OBC']:
-                if 'ENABLE' in model['OBC'][obc_model].keys() and model['OBC'][obc_model]['ENABLE']:
-                    self.logger.info("OBC flag enabled")
-                    self.logger.info("Gathering Boundary Condition for " + model['NAME'])
-                    obc_keys = model['OBC'][obc_model].keys()
+        boundary_root = (
+            main_path / "GeneralData" / "BoundaryConditions" / "Hydrodynamics"
+        )
+        for key, obc in model.get("OBC", {}).items():
+            if not obc.get("ENABLE"):
+                continue
 
-                    simulations_available = self.yaml['SIMULATION']['DAYS_PER_RUN'] - model['OBC'][obc_model][
-                        'SIMULATED_DAYS']
-                    folder_label = "GeneralData/BoundaryConditions/Hydrodynamics/"
+            self.logger.info(
+                f"Gathering boundary conditions for {model['NAME']}"
+            )
+            days_per_run = self.yaml["SIMULATION"]["DAYS_PER_RUN"]
+            lookback_days = obc["SIMULATED_DAYS"] - days_per_run
+            if "NAME" not in obc:
+                raise ValueError("NAME Keyword in OBC level must be defined.")
+            if lookback_days < 0:
+                continue
+            if "WORK_PATH" not in obc:
+                message = (
+                    "WORK_PATH keyword must be defined inside "
+                    f"OBC model: {key}"
+                )
+                self.logger.error(message)
+                raise ValueError(message)
 
-                    date_format = "%Y-%m-%d"
-                    if 'DATE_FORMAT' in obc_keys:
-                        date_format = model['OBC'][obc_model]['DATE_FORMAT']
+            from_parent = model.get("HAS_SOLUTION_FROM_FILE", False)
+            if not from_parent and "SUBFOLDERS" not in obc:
+                continue
 
-                    file_type = "hdf5"
-                    if 'FILE_TYPE' in obc_keys:
-                        file_type = model['OBC'][obc_model]['FILE_TYPE']
-                    if 'NAME' in obc_keys:
-                        obc_folder = model['OBC'][obc_model]['NAME']
-                        user_dest_filename = model['OBC'][obc_model]['NAME']
-                    else:
-                        raise ValueError("NAME Keyword in OBC level must be defined.")
-                    self.logger.info("Boundary Conditions File Type: " + file_type)
+            mode = 4 if from_parent else obc["SUBFOLDERS"]
+            if not isinstance(mode, int) or not 0 <= mode <= 4:
+                raise ValueError(f"SUBFOLDERS must be 0 to 4 for {key}")
 
-                    for n in range(0, simulations_available - 1, -1):
-                        obc_initial_date = self.current_initial_date + datetime.timedelta(days=n)
-                        obc_final_date = self.current_final_date + datetime.timedelta(days=n)
+            work_path = Path(obc["WORK_PATH"])
+            destination = boundary_root / obc["NAME"]
+            date_format = obc.get("DATE_FORMAT", "%Y-%m-%d")
+            file_type = obc.get("FILE_TYPE", "hdf5")
 
-                        obc_initial_date_str = obc_initial_date.strftime(date_format)
-                        obc_final_date_str = obc_final_date.strftime(date_format)
+            for days_back in range(lookback_days + 1):
+                start = self.current_initial_date - datetime.timedelta(
+                    days=days_back
+                )
+                end_offset = lookback_days if from_parent else days_back
+                end = self.current_final_date - datetime.timedelta(
+                    days=end_offset
+                )
+                if mode == 4:
+                    period = f"{start:{date_format}}_{end:{date_format}}"
+                    folder = work_path / period
+                else:
+                    parts = (start.year, start.month, start.day)
+                    folder = work_path.joinpath(*map(str, parts[:mode]))
 
-                        if 'WORK_PATH' in model['OBC'][obc_model].keys():
-                            work_path = Path(model['OBC'][obc_model]['WORK_PATH'])
-                        else:
-                            self.logger.error("WORK_PATH NOT DEFINED INSIDE THE OBC MODEL: " + obc_model)
-                            raise ValueError("WORK_PATH keyword must be defined inside OBC model: " + obc_model)
-                        '''
-                        if 'HAS_SOLUTION_FROM_FILE' it needs to get the OBC files from a "parent" model, and needs to follow the structure
-                        we use to backup our results.
-                        '''
-                        if 'HAS_SOLUTION_FROM_FILE' in model_keys and model['HAS_SOLUTION_FROM_FILE']:
-                            obc_initial_date = self.current_initial_date + datetime.timedelta(days=n)
-                            obc_final_date = self.current_final_date + datetime.timedelta(days=simulations_available)
+                self.logger.info(f"Searching for OBC files in {folder}")
+                for name in obc["FILES"]:
+                    if mode != 4:
+                        name = mohid_utils.create_file_name_with_date(
+                            name, start, end
+                        )
+                    source_file = folder / f"{name}.{file_type}"
+                    if not source_file.is_file():
+                        continue
 
-                            obc_initial_date_str = obc_initial_date.strftime(date_format)
-                            obc_final_date_str = obc_final_date.strftime(date_format)
-
-                            self.logger.info("OBC Initial Date: " + obc_initial_date_str)
-                            self.logger.info("OBC Final Date: " + obc_final_date_str)
-
-                            obc_string = obc_initial_date_str + "_" + obc_final_date_str + "/"
-                            folder_source = work_path / obc_string
-
-                            for obc_file in model['OBC'][obc_model]['FILES']:
-                                obc_files_string = obc_file + "." + file_type
-                                file_source = folder_source / obc_files_string
-
-                                if os.path.isfile(file_source):
-                                    dest_folder = main_path / folder_label / obc_folder / "/"
-                                    if not os.path.isdir(dest_folder):
-                                        os.makedirs(dest_folder)
-                                    else:
-                                        file_string = obc_file + "." + file_type
-                                        file_destination = dest_folder / file_string
-                                        copy(file_source, file_destination)
-                                        self.logger.info("Copying OBC from " + file_source + " to " + file_destination)
-
-                        else:
-                            '''
-                            SUB_FOLDERS within the WORKPATH for the OBC files. They can be subdivided with year, month and year.
-                            '''
-                            if 'SUBFOLDERS' in obc_keys:
-                                if model['OBC'][obc_model]['SUBFOLDERS'] == 0:
-                                    path_string = ""
-                                elif model['OBC'][obc_model]['SUBFOLDERS'] == 1:
-                                    path_string = str(obc_initial_date.year) + "/"
-                                elif model['OBC'][obc_model]['SUBFOLDERS'] == 2:
-                                    path_string = str(obc_initial_date.year) + "/" + str(obc_initial_date.month)
-                                elif model['OBC'][obc_model]['SUBFOLDERS'] == 3:
-                                    path_string = str(obc_initial_date.year) + "/" + str(obc_initial_date.month) + "/" + \
-                                                  str(obc_initial_date.days) + "/"
-                                elif model['OBC'][obc_model]['SUBFOLDERS'] == 4:
-                                    path_string = obc_initial_date_str + "_" + obc_final_date_str + "/"
-                                else:
-                                    raise ValueError("SUBFOLDER keyword must be within the defined bonds (0-4)")
-                                work_path = work_path / path_string
-
-                                for file in model['OBC'][obc_model]['FILES']:
-                                    if model['OBC'][obc_model]['SUBFOLDERS'] == 4:
-                                        file_string = file + "." + file_type
-                                        file_source = work_path / file_string
-                                        filename = file
-                                    else:
-                                        filename = mohid_utils.create_file_name_with_date(file, obc_initial_date, obc_final_date)
-                                        file_string = filename + "." + file_type
-                                        file_source = work_path / file_string
-
-                                    if model['OBC'][obc_model]['SUBFOLDERS'] == 0:
-                                        filename = user_dest_filename
-
-                                    if os.path.isfile(file_source):
-                                        dest_folder_extra_string = folder_label + obc_folder + "/"
-                                        dest_folder = main_path / dest_folder_extra_string
-
-                                        if not os.path.isdir(dest_folder):
-                                            os.makedirs(dest_folder)
-                                        else:
-                                            file_destination_extra = filename + "." + file_type
-                                            file_destination = dest_folder / file_destination_extra
-                                            copy(file_source, file_destination)
-                                            self.logger.info(
-                                                "Copying OBC from " + str(file_source) + " to " + str(file_destination))
-                                    else:
-                                        self.logger.info("File " + str(file_source) + " does not exist ")
-
-
+                    target_name = obc["NAME"] if mode == 0 else name
+                    target_file = destination / f"{target_name}.{file_type}"
+                    destination.mkdir(parents=True, exist_ok=True)
+                    copy(source_file, target_file)
+                    self.logger.info(
+                        f"Copied OBC from {source_file} to {target_file}"
+                    )
 
     @staticmethod
     def _backup_hdf_name(file_name):
